@@ -7,16 +7,50 @@ final class MicSignal: Signal {
         "us.zoom.", "com.google.Chrome", "com.microsoft.teams",
         "com.tinyspeck.slackmacgap", "com.apple.FaceTime",
     ]
+    static let chromePrefix = "com.google.Chrome"
+
     let name = "mic"
     let allowed: Set<String>
-    init(allowed: Set<String> = MicSignal.defaultAllowed) { self.allowed = allowed }
+    private let chromeSuppressed: (Date) -> [String]?
+    private var lastLoggedSuppressed: [String]?
+
+    init(
+        allowed: Set<String> = MicSignal.defaultAllowed,
+        chromeSuppressed: @escaping (Date) -> [String]? = { _ in nil }
+    ) {
+        self.allowed = allowed
+        self.chromeSuppressed = chromeSuppressed
+    }
 
     static func matches(bundleID: String, allowed: Set<String>) -> Bool {
         allowed.contains { bundleID.hasPrefix($0) }
     }
 
+    static func activeMatchingBundleIDs(
+        _ inputBundles: [String],
+        allowed: Set<String>,
+        suppressChrome: Bool
+    ) -> [String] {
+        inputBundles.filter { id in
+            guard matches(bundleID: id, allowed: allowed) else { return false }
+            if suppressChrome && id.hasPrefix(chromePrefix) { return false }
+            return true
+        }
+    }
+
     func isActive(now: Date) -> Bool {
-        Self.inputBundleIDs().contains { Self.matches(bundleID: $0, allowed: allowed) }
+        let inputs = Self.inputBundleIDs()
+        let chromeUsingMic = inputs.contains { $0.hasPrefix(Self.chromePrefix) }
+        let suppressedURLs = chromeUsingMic ? chromeSuppressed(now) : nil
+        if let urls = suppressedURLs {
+            if !urls.isEmpty && lastLoggedSuppressed != urls {
+                lastLoggedSuppressed = urls
+                log("ignored chrome mic (\(urls.joined(separator: ", ")))")
+            }
+        } else {
+            lastLoggedSuppressed = nil
+        }
+        return !Self.activeMatchingBundleIDs(inputs, allowed: allowed, suppressChrome: suppressedURLs != nil).isEmpty
     }
 
     static func inputBundleIDs() -> [String] {

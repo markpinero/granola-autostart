@@ -2,18 +2,75 @@ import Foundation
 
 let args = CommandLine.arguments
 if args.contains("--selftest") { selfTest() }
+
+if let idx = args.firstIndex(of: "--ignore") {
+    let entries = Array(args[(idx + 1)...]).filter { !$0.hasPrefix("--") }
+    guard !entries.isEmpty else {
+        fputs("usage: granola-autostart --ignore <url-or-pattern> [...]\n", stderr)
+        exit(2)
+    }
+    for entry in entries {
+        do {
+            let added = try URLIgnoreList.addRule(entry)
+            print(added ? "added: \(entry)" : "already ignored: \(entry)")
+        } catch {
+            fputs("error: \(error.localizedDescription)\n", stderr)
+            exit(1)
+        }
+    }
+    print("file: \(URLIgnoreList.defaultPath)")
+    exit(0)
+}
+
+if args.contains("--list-ignored") {
+    let list = URLIgnoreList()
+    print("Built-in defaults (always ignored):")
+    for rule in URLIgnoreList.builtInDescriptions { print("  \(rule)") }
+    print("\nCustom rules (\(URLIgnoreList.defaultPath)):")
+    let custom = list.userRules
+    if custom.isEmpty {
+        print("  (none)")
+    } else {
+        for rule in custom { print("  \(rule.description)") }
+    }
+    exit(0)
+}
+
+if let idx = args.firstIndex(of: "--check-url") {
+    guard idx + 1 < args.count else {
+        fputs("usage: granola-autostart --check-url <url>\n", stderr)
+        exit(2)
+    }
+    let url = args[idx + 1]
+    let list = URLIgnoreList()
+    if let rule = list.matchingRule(for: url) {
+        print("ignored (\(rule)): \(url)")
+        exit(0)
+    } else {
+        print("allowed: \(url)")
+        exit(1)
+    }
+}
+
 let dryRun = args.contains("--dry-run")
 
 let tokenPath = NSString(string: "~/.config/granola-autostart/token").expandingTildeInPath
 let token = ((try? String(contentsOfFile: tokenPath, encoding: .utf8)) ?? "")
     .trimmingCharacters(in: .whitespacesAndNewlines)
 
-var signals: [Signal] = [ZoomSignal(), MicSignal()]
+let ignoreList = URLIgnoreList()
+var meetSignal: MeetSignal? = nil
 if token.isEmpty {
-    log("no token at \(tokenPath); Meet extension disabled (run build.sh)")
+    log("no token at \(tokenPath); Chrome extension disabled (run build.sh)")
 } else {
-    do { signals.append(try MeetSignal(token: token)) } catch { log("meet listener: \(error)") }
+    do { meetSignal = try MeetSignal(token: token, ignoreList: ignoreList) } catch { log("meet listener: \(error)") }
 }
+
+var signals: [Signal] = [
+    ZoomSignal(),
+    MicSignal(chromeSuppressed: { now in meetSignal?.chromeMicSuppressedURLs(now: now) }),
+]
+if let meetSignal { signals.append(meetSignal) }
 
 let loop = Loop(signals: signals)
 log("running\(dryRun ? " (dry run)" : "") with \(signals.map(\.name).joined(separator: ","))")

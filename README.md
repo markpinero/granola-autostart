@@ -22,7 +22,21 @@ That deep link is undocumented (found in Granola 7.700.0). If a Granola update b
 ./install.sh
 ```
 
-Then load the Meet extension once: `chrome://extensions` → Developer mode → **Load unpacked** → this repo's `extension/` folder.
+Then load (or reload) the Chrome extension: `chrome://extensions` → Developer mode → **Load unpacked** → this repo's `extension/` folder.
+
+## Ignored URLs
+
+Granola will not auto-start when Chrome's mic is only being used on `localhost` (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`, `0.0.0.0`) or your tailnet (`*.ts.net`, `100.64.0.0/10`, `fd7a:115c:a1e0::/48`, and bare single-label MagicDNS hostnames like `http://mybox:3000`).
+
+Add your own URLs or patterns to `~/.config/granola-autostart/ignored-urls` (one per line, `#` for comments — reloads automatically, no restart needed) or via the CLI:
+
+```bash
+granola-autostart --ignore chatgpt.com https://example.com/voice "*.internal.corp"
+granola-autostart --list-ignored
+granola-autostart --check-url https://mybox.tail1234.ts.net/app
+```
+
+Supported patterns: bare domains (`chatgpt.com`, matches subdomains too), wildcards (`*.internal.corp`), host with port (`myserver.local:3000`), URL/path prefixes (`https://example.com/voice`), and IPv4/IPv6 CIDRs (`192.168.1.0/24`). Real calls in another tab or app (Zoom, Slack, Meet, etc.) still trigger normally even while an ignored tab is open.
 
 ## Check what happened
 
