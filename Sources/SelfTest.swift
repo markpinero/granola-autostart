@@ -183,6 +183,15 @@ func selfTest() -> Never {
     check(!nameable(status: .confirmed, title: "Sync", declined: true), "declined event dropped")
     check(!nameable(status: .confirmed, title: nil, declined: false), "untitled event dropped")
 
+    // Extension mode defaults to meet-only and honors persisted all-sites.
+    let tmpMode = (NSTemporaryDirectory() as NSString).appendingPathComponent("granola-autostart-mode-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(atPath: tmpMode) }
+    check(currentExtensionMode(path: tmpMode) == "meet-only", "missing extension-mode defaults to meet-only")
+    try? "all-sites\n".write(toFile: tmpMode, atomically: true, encoding: .utf8)
+    check(currentExtensionMode(path: tmpMode) == "all-sites", "all-sites extension-mode recognized")
+    try? "meet-only\n".write(toFile: tmpMode, atomically: true, encoding: .utf8)
+    check(currentExtensionMode(path: tmpMode) == "meet-only", "meet-only extension-mode recognized")
+
     print(failures == 0 ? "selftest ok" : "selftest: \(failures) failed")
     exit(failures == 0 ? 0 : 1)
 }

@@ -1,5 +1,13 @@
 import Foundation
 
+let extensionModePath = NSString(string: "~/.config/granola-autostart/extension-mode").expandingTildeInPath
+
+func currentExtensionMode(path: String = extensionModePath) -> String {
+    let raw = ((try? String(contentsOfFile: path, encoding: .utf8)) ?? "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    return raw == "all-sites" ? "all-sites" : "meet-only"
+}
+
 let args = CommandLine.arguments
 if args.contains("--selftest") { selfTest() }
 
@@ -19,12 +27,20 @@ if let idx = args.firstIndex(of: "--ignore") {
         }
     }
     print("file: \(URLIgnoreList.defaultPath)")
+    if currentExtensionMode() != "all-sites" {
+        print("note: Chrome extension is in meet-only mode. Run ./install.sh --all-sites and reload the extension to ignore non-Meet Chrome mic URLs.")
+    }
     exit(0)
 }
 
 if args.contains("--list-ignored") {
     let list = URLIgnoreList()
-    print("Built-in defaults (always ignored):")
+    let mode = currentExtensionMode()
+    print("Extension mode: \(mode)")
+    if mode != "all-sites" {
+        print("  (Meet URLs only; run ./install.sh --all-sites and reload the extension to ignore non-Meet Chrome mic URLs)")
+    }
+    print("\nBuilt-in defaults (always ignored):")
     for rule in URLIgnoreList.builtInDescriptions { print("  \(rule)") }
     print("\nCustom rules (\(URLIgnoreList.defaultPath)):")
     let custom = list.userRules

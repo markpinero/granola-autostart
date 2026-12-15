@@ -24,9 +24,19 @@ That deep link is undocumented (found in Granola 7.700.0). If a Granola update b
 
 Then load (or reload) the Chrome extension: `chrome://extensions` → Developer mode → **Load unpacked** → this repo's `extension/` folder.
 
-## Ignored URLs
+By default, the Chrome extension only runs on `https://meet.google.com/*` (`meet-only` mode).
 
-Granola will not auto-start when Chrome's mic is only being used on `localhost` (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`, `0.0.0.0`) or your tailnet (`*.ts.net`, `100.64.0.0/10`, `fd7a:115c:a1e0::/48`, and bare single-label MagicDNS hostnames like `http://mybox:3000`).
+## Ignored URLs (opt-in for non-Meet Chrome tabs)
+
+To suppress Granola when Chrome's mic is only used on `localhost` (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`, `0.0.0.0`), your tailnet (`*.ts.net`, `100.64.0.0/10`, `fd7a:115c:a1e0::/48`, and bare single-label MagicDNS hostnames like `http://mybox:3000`), or custom URLs, opt in to the `all-sites` extension mode:
+
+```bash
+./install.sh --all-sites
+```
+
+Then reload the extension in `chrome://extensions`. Switch back at any time with `./install.sh --meet-only` and reload the extension.
+
+Your mode is saved in `~/.config/granola-autostart/extension-mode`, and `extension/manifest.json` is generated on build, so future `git pull && ./install.sh` runs keep your choice cleanly.
 
 Add your own URLs or patterns to `~/.config/granola-autostart/ignored-urls` (one per line, `#` for comments — reloads automatically, no restart needed) or via the CLI:
 

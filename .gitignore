@@ -1,4 +1,5 @@
 build/
 extension/config.js
+extension/manifest.json
 .superpowers/
 .DS_Store
