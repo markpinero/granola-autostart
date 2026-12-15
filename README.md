@@ -22,9 +22,15 @@ That deep link is undocumented (found in Granola 7.700.0). If a Granola update b
 ./install.sh
 ```
 
-Then load (or reload) the Chrome extension: `chrome://extensions` → Developer mode → **Load unpacked** → this repo's `extension/` folder.
+Then load (or reload) the Chrome extension: `chrome://extensions` → Developer mode → **Load unpacked** → this repo's `extension/` folder. Reload any already-open Google Meet or browser tabs so they pick up the updated content scripts.
 
 By default, the Chrome extension only runs on `https://meet.google.com/*` (`meet-only` mode).
+
+### Upgrading from an older version
+
+- If you had uncommitted local edits in `extension/manifest.json`, discard them first (`git checkout -- extension/manifest.json`) before running `git pull`.
+- Run `./install.sh` right after `git pull` so `extension/manifest.json` is regenerated before Chrome restarts.
+- If you previously relied on ignored non-Meet Chrome URLs (`localhost`, tailnet, or custom rules), run `./install.sh --all-sites`, reload the extension in `chrome://extensions`, and reload open tabs.
 
 ## Ignored URLs (opt-in for non-Meet Chrome tabs)
 
@@ -34,7 +40,7 @@ To suppress Granola when Chrome's mic is only used on `localhost` (`localhost`, 
 ./install.sh --all-sites
 ```
 
-Then reload the extension in `chrome://extensions`. Switch back at any time with `./install.sh --meet-only` and reload the extension.
+Then reload the extension in `chrome://extensions` and reload open browser tabs. Switch back at any time with `./install.sh --meet-only`, then reload the extension and open tabs.
 
 Your mode is saved in `~/.config/granola-autostart/extension-mode`, and `extension/manifest.json` is generated on build, so future `git pull && ./install.sh` runs keep your choice cleanly.
 

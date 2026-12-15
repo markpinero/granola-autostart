@@ -109,12 +109,12 @@ func selfTest() -> Never {
 
     // Live file reload + addRule.
     let tmpIgnore = (NSTemporaryDirectory() as NSString).appendingPathComponent("granola-autostart-selftest-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(atPath: tmpIgnore) }
     let fileList = URLIgnoreList(filePath: tmpIgnore)
     check(!fileList.isIgnored("https://claude.ai/chat"), "file list before add: allowed")
     check((try? URLIgnoreList.addRule("claude.ai", to: tmpIgnore)) == true, "addRule adds new entry")
     check(fileList.isIgnored("https://claude.ai/chat"), "file list reloads immediately after write")
     check((try? URLIgnoreList.addRule("claude.ai", to: tmpIgnore)) == false, "addRule deduplicates")
+    try? FileManager.default.removeItem(atPath: tmpIgnore)
 
     // Chrome mic tracker & MicSignal Chrome suppression.
     var cm = ChromeMicTracker(staleTimeout: 25, stopGracePeriod: 5)
@@ -183,14 +183,21 @@ func selfTest() -> Never {
     check(!nameable(status: .confirmed, title: "Sync", declined: true), "declined event dropped")
     check(!nameable(status: .confirmed, title: nil, declined: false), "untitled event dropped")
 
-    // Extension mode defaults to meet-only and honors persisted all-sites.
+    // Extension mode defaults to meet-only, honors persisted modes, and flags invalid files.
     let tmpMode = (NSTemporaryDirectory() as NSString).appendingPathComponent("granola-autostart-mode-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(atPath: tmpMode) }
-    check(currentExtensionMode(path: tmpMode) == "meet-only", "missing extension-mode defaults to meet-only")
+    check(currentExtensionMode(path: tmpMode) == .meetOnly, "missing extension-mode defaults to meet-only")
     try? "all-sites\n".write(toFile: tmpMode, atomically: true, encoding: .utf8)
-    check(currentExtensionMode(path: tmpMode) == "all-sites", "all-sites extension-mode recognized")
+    check(currentExtensionMode(path: tmpMode) == .allSites, "all-sites extension-mode recognized")
     try? "meet-only\n".write(toFile: tmpMode, atomically: true, encoding: .utf8)
-    check(currentExtensionMode(path: tmpMode) == "meet-only", "meet-only extension-mode recognized")
+    check(currentExtensionMode(path: tmpMode) == .meetOnly, "meet-only extension-mode recognized")
+    try? "   \n".write(toFile: tmpMode, atomically: true, encoding: .utf8)
+    check(currentExtensionMode(path: tmpMode) == .invalid(""), "whitespace-only extension-mode flagged invalid")
+    try? "bogus\n".write(toFile: tmpMode, atomically: true, encoding: .utf8)
+    check(currentExtensionMode(path: tmpMode) == .invalid("bogus"), "unknown extension-mode flagged invalid")
+    try? FileManager.default.removeItem(atPath: tmpMode)
+
+    check(isMeetURL("https://meet.google.com/abc-defg-hij"), "Meet URL recognized")
+    check(!isMeetURL("http://localhost:3000/"), "localhost is not a Meet URL")
 
     print(failures == 0 ? "selftest ok" : "selftest: \(failures) failed")
     exit(failures == 0 ? 0 : 1)

@@ -74,12 +74,11 @@ PLIST
 
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 
-if [ -s "$MODE_FILE" ]; then
-  EXT_MODE="$(tr -d '[:space:]' < "$MODE_FILE")"
+EXT_MODE="$(./build.sh --print-mode)"
+if [ -e "$MODE_FILE" ]; then
   EXT_MODE_NOTE="$EXT_MODE ($MODE_FILE)"
 else
-  EXT_MODE="meet-only"
-  EXT_MODE_NOTE="meet-only (default; enable all-sites URL ignoring with ./install.sh --all-sites)"
+  EXT_MODE_NOTE="$EXT_MODE (default; enable all-sites URL ignoring with ./install.sh --all-sites)"
 fi
 
 echo
@@ -91,3 +90,4 @@ else
   echo "Ignored URLs: $IGNORED_FILE (Meet URLs only; run ./install.sh --all-sites to also ignore non-Meet Chrome mic URLs)"
 fi
 echo "Load (or reload) the Chrome extension: chrome://extensions → Developer mode → Load unpacked → $(pwd)/extension"
+echo "After reloading the extension, reload any open Meet or browser tabs to apply the updated scripts."

@@ -8,6 +8,19 @@
     {
       "matches": ["https://meet.google.com/*"],
       "js": ["content.js"]
+    },
+    {
+      "matches": ["https://meet.google.com/*"],
+      "js": ["mic-bridge.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": ["https://meet.google.com/*"],
+      "js": ["mic-hook.js"],
+      "world": "MAIN",
+      "run_at": "document_start",
+      "all_frames": true
     }
   ],
   "host_permissions": ["http://127.0.0.1:47615/*"]

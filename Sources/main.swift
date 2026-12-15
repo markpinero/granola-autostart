@@ -2,10 +2,47 @@ import Foundation
 
 let extensionModePath = NSString(string: "~/.config/granola-autostart/extension-mode").expandingTildeInPath
 
-func currentExtensionMode(path: String = extensionModePath) -> String {
+enum ExtensionMode: Equatable {
+    case meetOnly
+    case allSites
+    case invalid(String)
+
+    var label: String {
+        switch self {
+        case .meetOnly: return "meet-only"
+        case .allSites: return "all-sites"
+        case .invalid(let raw): return "invalid ('\(raw)')"
+        }
+    }
+}
+
+func currentExtensionMode(path: String = extensionModePath) -> ExtensionMode {
+    guard FileManager.default.fileExists(atPath: path) else { return .meetOnly }
     let raw = ((try? String(contentsOfFile: path, encoding: .utf8)) ?? "")
         .trimmingCharacters(in: .whitespacesAndNewlines)
-    return raw == "all-sites" ? "all-sites" : "meet-only"
+    switch raw {
+    case "meet-only": return .meetOnly
+    case "all-sites": return .allSites
+    default: return .invalid(raw)
+    }
+}
+
+func isMeetURL(_ raw: String) -> Bool {
+    guard let url = URL(string: raw),
+          url.scheme?.lowercased() == "https",
+          url.host?.lowercased() == "meet.google.com" else { return false }
+    return true
+}
+
+func printModeHint(for mode: ExtensionMode) {
+    switch mode {
+    case .allSites:
+        break
+    case .meetOnly:
+        print("note: Chrome extension is in meet-only mode. Run install.sh --all-sites from the granola-autostart repo, then reload the extension and open tabs to ignore non-Meet Chrome mic URLs.")
+    case .invalid(let raw):
+        print("warning: invalid extension mode '\(raw)' in \(extensionModePath). Fix with install.sh --meet-only or install.sh --all-sites from the granola-autostart repo.")
+    }
 }
 
 let args = CommandLine.arguments
@@ -27,20 +64,19 @@ if let idx = args.firstIndex(of: "--ignore") {
         }
     }
     print("file: \(URLIgnoreList.defaultPath)")
-    if currentExtensionMode() != "all-sites" {
-        print("note: Chrome extension is in meet-only mode. Run ./install.sh --all-sites and reload the extension to ignore non-Meet Chrome mic URLs.")
-    }
+    printModeHint(for: currentExtensionMode())
     exit(0)
 }
 
 if args.contains("--list-ignored") {
     let list = URLIgnoreList()
     let mode = currentExtensionMode()
-    print("Extension mode: \(mode)")
-    if mode != "all-sites" {
-        print("  (Meet URLs only; run ./install.sh --all-sites and reload the extension to ignore non-Meet Chrome mic URLs)")
-    }
-    print("\nBuilt-in defaults (always ignored):")
+    print("Extension mode: \(mode.label)")
+    printModeHint(for: mode)
+    let defaultsHeader = mode == .allSites
+        ? "\nBuilt-in defaults (always ignored):"
+        : "\nBuilt-in defaults (active only in all-sites mode):"
+    print(defaultsHeader)
     for rule in URLIgnoreList.builtInDescriptions { print("  \(rule)") }
     print("\nCustom rules (\(URLIgnoreList.defaultPath)):")
     let custom = list.userRules
@@ -61,6 +97,10 @@ if let idx = args.firstIndex(of: "--check-url") {
     let list = URLIgnoreList()
     if let rule = list.matchingRule(for: url) {
         print("ignored (\(rule)): \(url)")
+        let mode = currentExtensionMode()
+        if mode != .allSites && !isMeetURL(url) {
+            printModeHint(for: mode)
+        }
         exit(0)
     } else {
         print("allowed: \(url)")
