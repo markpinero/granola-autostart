@@ -274,24 +274,35 @@ final class URLIgnoreList {
         return filePath != nil ? cachedFileRules : staticRules
     }
 
+    struct Match: Equatable {
+        let rule: String
+        let builtIn: Bool
+    }
+
     func isIgnored(_ rawURL: String) -> Bool {
-        matchingRule(for: rawURL) != nil
+        matchingDetail(for: rawURL) != nil
+    }
+
+    /// Returns the matching rule and whether it is a built-in default, or nil if not ignored.
+    func matchingDetail(for rawURL: String) -> Match? {
+        guard let parsed = ParsedURL(string: rawURL) else { return nil }
+        for rule in Self.builtInRules where rule.matches(parsed) {
+            return Match(rule: rule.description, builtIn: true)
+        }
+        // Bare single-label hostnames (e.g. http://mac-mini:3000 via Tailscale MagicDNS)
+        if !parsed.host.contains(".") && !parsed.host.contains(":") {
+            return Match(rule: "<single-label host>", builtIn: true)
+        }
+        for rule in userRules where rule.matches(parsed) {
+            return Match(rule: rule.description, builtIn: false)
+        }
+        return nil
     }
 
     /// Returns a human-readable label of the matching rule, or nil if not ignored.
     func matchingRule(for rawURL: String) -> String? {
-        guard let parsed = ParsedURL(string: rawURL) else { return nil }
-        for rule in Self.builtInRules where rule.matches(parsed) {
-            return "built-in:\(rule.description)"
-        }
-        // Bare single-label hostnames (e.g. http://mac-mini:3000 via Tailscale MagicDNS)
-        if !parsed.host.contains(".") && !parsed.host.contains(":") {
-            return "built-in:<single-label host>"
-        }
-        for rule in userRules where rule.matches(parsed) {
-            return rule.description
-        }
-        return nil
+        guard let match = matchingDetail(for: rawURL) else { return nil }
+        return match.builtIn ? "built-in:\(match.rule)" : match.rule
     }
 
     private func reloadIfNeeded() {
@@ -341,5 +352,67 @@ final class URLIgnoreList {
         content += trimmed + "\n"
         try content.write(toFile: filePath, atomically: true, encoding: .utf8)
         return true
+    }
+
+    /// Removes a rule from the user's ignored-urls file (preserving comments and other lines).
+    /// Returns true if removed, false if not present.
+    @discardableResult
+    static func removeRule(_ raw: String, from filePath: String = defaultPath) throws -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: filePath) else { return false }
+
+        let content = try String(contentsOfFile: filePath, encoding: .utf8)
+        let hadTrailingNewline = content.hasSuffix("\n")
+        var lines = content.components(separatedBy: "\n")
+        if hadTrailingNewline, lines.last == "" { lines.removeLast() }
+
+        var removed = false
+        let kept = lines.filter { line in
+            let candidate = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !candidate.hasPrefix("#") && candidate == trimmed {
+                removed = true
+                return false
+            }
+            return true
+        }
+        guard removed else { return false }
+
+        let updated = kept.isEmpty ? "" : kept.joined(separator: "\n") + "\n"
+        try updated.write(toFile: filePath, atomically: true, encoding: .utf8)
+        return true
+    }
+
+    /// Adds a rule to this list (persisting to disk if file-backed).
+    @discardableResult
+    func addRule(_ raw: String) throws -> Bool {
+        if let filePath {
+            let added = try Self.addRule(raw, to: filePath)
+            reloadIfNeeded()
+            return added
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parsed = URLIgnoreRule.parse(trimmed) else {
+            throw NSError(domain: "URLIgnoreList", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid URL or pattern: \(raw)"])
+        }
+        if staticRules.contains(where: { $0.description == trimmed }) { return false }
+        staticRules.append(parsed)
+        return true
+    }
+
+    /// Removes a rule from this list (persisting to disk if file-backed).
+    @discardableResult
+    func removeRule(_ raw: String) throws -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        if let filePath {
+            let removed = try Self.removeRule(trimmed, from: filePath)
+            reloadIfNeeded()
+            return removed
+        }
+        let before = staticRules.count
+        staticRules.removeAll { $0.description == trimmed }
+        return staticRules.count != before
     }
 }

@@ -1,4 +1,7 @@
 (() => {
+  if (globalThis.__granolaAutostartMicHookInstalled) return;
+  globalThis.__granolaAutostartMicHookInstalled = true;
+
   const EVENT_NAME = "__granola_autostart_mic__";
   const PING_EVENT = "__granola_autostart_mic_ping__";
 

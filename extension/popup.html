@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Granola Auto-start</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="header">
+      <h1 class="title">Granola Auto-start</h1>
+      <span id="mode-badge" class="badge badge-neutral">Loading…</span>
+    </header>
+
+    <div id="banner" class="banner hidden" role="alert">
+      <p id="banner-text" class="banner-text"></p>
+      <button id="banner-retry" class="btn btn-secondary btn-sm hidden" type="button">Retry</button>
+    </div>
+
+    <main id="content" class="content">
+      <section id="tab-card" class="card hidden" aria-label="Current tab">
+        <div class="tab-top">
+          <div class="tab-meta">
+            <div id="tab-host" class="tab-host"></div>
+            <div id="tab-url" class="tab-url"></div>
+          </div>
+          <span id="tab-status" class="status-pill"></span>
+        </div>
+        <p id="tab-detail" class="tab-detail hidden"></p>
+        <div id="tab-actions" class="actions"></div>
+      </section>
+
+      <section class="section" aria-label="Add disabled URL">
+        <form id="add-form" class="add-form" autocomplete="off">
+          <input
+            id="rule-input"
+            class="input"
+            type="text"
+            placeholder="chatgpt.com, *.corp, https://site/path"
+            aria-label="URL or pattern to disable"
+            spellcheck="false"
+          />
+          <button id="add-btn" class="btn btn-primary" type="submit">Disable</button>
+        </form>
+        <p id="feedback" class="feedback hidden" aria-live="polite"></p>
+      </section>
+
+      <section class="section" aria-label="Disabled URLs">
+        <div class="section-header">
+          <h2 class="section-title">Disabled URLs</h2>
+          <span id="rules-count" class="count">0</span>
+        </div>
+        <ul id="rules-list" class="rules-list"></ul>
+        <p id="rules-empty" class="empty hidden">No custom URLs disabled yet.</p>
+      </section>
+
+      <details class="defaults">
+        <summary class="defaults-summary">Built-in defaults (localhost &amp; tailnet)</summary>
+        <p id="defaults-note" class="defaults-note"></p>
+        <ul id="defaults-list" class="defaults-list"></ul>
+      </details>
+    </main>
+
+    <script src="url-patterns.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

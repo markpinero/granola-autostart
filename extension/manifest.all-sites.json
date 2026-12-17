@@ -1,8 +1,13 @@
 {
   "manifest_version": 3,
   "name": "Granola Auto-start",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Tells the local granola-autostart app when you're in a Google Meet call or using the mic on an ignored URL.",
+  "action": {
+    "default_title": "Granola Auto-start",
+    "default_popup": "popup.html"
+  },
+  "permissions": ["activeTab"],
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     {

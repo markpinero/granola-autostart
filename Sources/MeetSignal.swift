@@ -4,12 +4,25 @@ import Network
 /// HTTP listener for the bundled Chrome extension:
 /// - `POST /meet`: heartbeat while in a Google Meet call (ignored if the tab URL is excluded)
 /// - `POST /chrome-mic`: active Chrome mic-capturing tab URLs so MicSignal can ignore excluded URLs
+/// - `GET /ignored-urls[?url=...]`: list ignored URL rules (and optionally check a URL)
+/// - `POST /ignored-urls`: add an ignored URL rule
+/// - `POST /ignored-urls/remove`: remove an ignored URL rule
 final class MeetSignal: Signal {
     struct HTTPRequest: Equatable {
         let method: String
         let path: String
         let headers: [String: String]
         let body: Data
+    }
+
+    struct HTTPResponse {
+        let status: String
+        let jsonBody: [String: Any]?
+
+        init(status: String, jsonBody: [String: Any]? = nil) {
+            self.status = status
+            self.jsonBody = jsonBody
+        }
     }
 
     let name = "meet"
@@ -45,11 +58,26 @@ final class MeetSignal: Signal {
         return (req, max(0, contentLength))
     }
 
+    static func parsePathAndQuery(_ rawPath: String) -> (path: String, query: [String: String]) {
+        guard let comps = URLComponents(string: "http://127.0.0.1" + rawPath) else {
+            return (rawPath, [:])
+        }
+        var query: [String: String] = [:]
+        for item in comps.queryItems ?? [] {
+            query[item.name] = item.value ?? ""
+        }
+        return (comps.path, query)
+    }
+
     static func authorized(requestHead: String, token: String) -> Bool {
         guard !token.isEmpty,
               let parsed = parseHTTPRequest(Data(requestHead.utf8)) else { return false }
         let req = parsed.request
-        guard req.method == "POST", req.path == "/meet" || req.path == "/chrome-mic" else { return false }
+        let (path, _) = parsePathAndQuery(req.path)
+        let allowedRoute =
+            (req.method == "POST" && (path == "/meet" || path == "/chrome-mic" || path == "/ignored-urls" || path == "/ignored-urls/remove")) ||
+            (req.method == "GET" && path == "/ignored-urls")
+        guard allowedRoute else { return false }
         return req.headers["x-autostart-token"] == token
     }
 
@@ -60,6 +88,111 @@ final class MeetSignal: Signal {
             return nil
         }
         return url
+    }
+
+    static func parseRule(from body: Data) -> String? {
+        guard !body.isEmpty,
+              let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let rule = obj["rule"] as? String else {
+            return nil
+        }
+        let trimmed = rule.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    static func ignoredURLsPayload(
+        ignoreList: URLIgnoreList,
+        checkURL: String? = nil,
+        extensionMode: ExtensionMode = currentExtensionMode()
+    ) -> [String: Any] {
+        var payload: [String: Any] = [
+            "rules": ignoreList.userRules.map(\.description),
+            "builtIn": URLIgnoreList.builtInDescriptions,
+            "extensionMode": extensionMode.label,
+        ]
+        if let checkURL, !checkURL.isEmpty {
+            if let match = ignoreList.matchingDetail(for: checkURL) {
+                payload["match"] = [
+                    "url": checkURL,
+                    "ignored": true,
+                    "rule": match.rule,
+                    "builtIn": match.builtIn,
+                ]
+            } else {
+                payload["match"] = [
+                    "url": checkURL,
+                    "ignored": false,
+                ]
+            }
+        }
+        return payload
+    }
+
+    static func route(
+        _ req: HTTPRequest,
+        token: String,
+        ignoreList: URLIgnoreList,
+        extensionMode: ExtensionMode = currentExtensionMode(),
+        onMeet: (String?) -> Void = { _ in },
+        onChromeMic: ([ChromeMicSource]) -> Void = { _ in },
+        onLog: (String) -> Void = { log($0) }
+    ) -> HTTPResponse {
+        guard !token.isEmpty, req.headers["x-autostart-token"] == token else {
+            return HTTPResponse(status: "403 Forbidden", jsonBody: ["error": "Forbidden"])
+        }
+        let (path, query) = parsePathAndQuery(req.path)
+        switch (req.method, path) {
+        case ("POST", "/meet"):
+            onMeet(parseMeetURL(from: req.body))
+            return HTTPResponse(status: "204 No Content")
+        case ("POST", "/chrome-mic"):
+            guard let sources = parseChromeMicSources(from: req.body) else {
+                return HTTPResponse(status: "400 Bad Request", jsonBody: ["error": "Invalid chrome-mic payload"])
+            }
+            onChromeMic(sources)
+            return HTTPResponse(status: "204 No Content")
+        case ("GET", "/ignored-urls"):
+            let payload = ignoredURLsPayload(
+                ignoreList: ignoreList,
+                checkURL: query["url"],
+                extensionMode: extensionMode
+            )
+            return HTTPResponse(status: "200 OK", jsonBody: payload)
+        case ("POST", "/ignored-urls"):
+            guard let rule = parseRule(from: req.body) else {
+                return HTTPResponse(status: "400 Bad Request", jsonBody: ["error": "Missing URL or pattern"])
+            }
+            do {
+                let added = try ignoreList.addRule(rule)
+                if added { onLog("added ignored url (\(rule))") }
+                var payload = ignoredURLsPayload(ignoreList: ignoreList, checkURL: query["url"], extensionMode: extensionMode)
+                payload["added"] = added
+                payload["rule"] = rule
+                return HTTPResponse(status: "200 OK", jsonBody: payload)
+            } catch {
+                return HTTPResponse(status: "400 Bad Request", jsonBody: ["error": error.localizedDescription])
+            }
+        case ("POST", "/ignored-urls/remove"):
+            guard let rule = parseRule(from: req.body) else {
+                return HTTPResponse(status: "400 Bad Request", jsonBody: ["error": "Missing URL or pattern"])
+            }
+            do {
+                let removed = try ignoreList.removeRule(rule)
+                if removed { onLog("removed ignored url (\(rule))") }
+                var payload = ignoredURLsPayload(ignoreList: ignoreList, checkURL: query["url"], extensionMode: extensionMode)
+                payload["removed"] = removed
+                payload["rule"] = rule
+                return HTTPResponse(status: "200 OK", jsonBody: payload)
+            } catch {
+                return HTTPResponse(status: "500 Internal Server Error", jsonBody: ["error": error.localizedDescription])
+            }
+        default:
+            let knownPaths: Set<String> = ["/meet", "/chrome-mic", "/ignored-urls", "/ignored-urls/remove"]
+            if knownPaths.contains(path) {
+                return HTTPResponse(status: "405 Method Not Allowed", jsonBody: ["error": "Method not allowed"])
+            }
+            return HTTPResponse(status: "404 Not Found", jsonBody: ["error": "Not found"])
+        }
     }
 
     static func parseChromeMicSources(from body: Data) -> [ChromeMicSource]? {
@@ -115,47 +248,49 @@ final class MeetSignal: Signal {
                 if parsed.request.body.count >= targetLen || isComplete || error != nil || acc.count >= maxBytes {
                     let body = Data(parsed.request.body.prefix(targetLen))
                     let req = HTTPRequest(method: parsed.request.method, path: parsed.request.path, headers: parsed.request.headers, body: body)
-                    self.respond(conn, status: self.dispatch(req))
+                    self.respond(conn, response: self.dispatch(req))
                     return
                 }
             } else if isComplete || error != nil || acc.count >= maxBytes {
-                self.respond(conn, status: "400 Bad Request")
+                self.respond(conn, response: HTTPResponse(status: "400 Bad Request"))
                 return
             }
             self.receive(conn, buffer: acc)
         }
     }
 
-    private func dispatch(_ req: HTTPRequest) -> String {
-        guard !token.isEmpty, req.headers["x-autostart-token"] == token else {
-            return "403 Forbidden"
-        }
-        guard req.method == "POST" else { return "403 Forbidden" }
-        switch req.path {
-        case "/meet":
-            if let url = Self.parseMeetURL(from: req.body), ignoreList.isIgnored(url) {
-                if lastIgnoredMeetURL != url {
-                    lastIgnoredMeetURL = url
-                    log("ignored meet (\(url))")
+    private func dispatch(_ req: HTTPRequest) -> HTTPResponse {
+        Self.route(
+            req,
+            token: token,
+            ignoreList: ignoreList,
+            onMeet: { url in
+                if let url, ignoreList.isIgnored(url) {
+                    if lastIgnoredMeetURL != url {
+                        lastIgnoredMeetURL = url
+                        log("ignored meet (\(url))")
+                    }
+                    return
                 }
-                return "204 No Content"
+                lastIgnoredMeetURL = nil
+                lastBeat = Date()
+            },
+            onChromeMic: { sources in
+                chromeMic.update(sources: sources, now: Date(), ignoreList: ignoreList)
             }
-            lastIgnoredMeetURL = nil
-            lastBeat = Date()
-            return "204 No Content"
-        case "/chrome-mic":
-            guard let sources = Self.parseChromeMicSources(from: req.body) else {
-                return "400 Bad Request"
-            }
-            chromeMic.update(sources: sources, now: Date(), ignoreList: ignoreList)
-            return "204 No Content"
-        default:
-            return "404 Not Found"
-        }
+        )
     }
 
-    private func respond(_ conn: NWConnection, status: String) {
-        let resp = "HTTP/1.1 \(status)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-        conn.send(content: Data(resp.utf8), completion: .contentProcessed { _ in conn.cancel() })
+    private func respond(_ conn: NWConnection, response: HTTPResponse) {
+        if let jsonBody = response.jsonBody,
+           let body = try? JSONSerialization.data(withJSONObject: jsonBody) {
+            let head = "HTTP/1.1 \(response.status)\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+            var payload = Data(head.utf8)
+            payload.append(body)
+            conn.send(content: payload, completion: .contentProcessed { _ in conn.cancel() })
+        } else {
+            let resp = "HTTP/1.1 \(response.status)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            conn.send(content: Data(resp.utf8), completion: .contentProcessed { _ in conn.cancel() })
+        }
     }
 }

@@ -32,9 +32,11 @@ By default, the Chrome extension only runs on `https://meet.google.com/*` (`meet
 - Run `./install.sh` right after `git pull` so `extension/manifest.json` is regenerated before Chrome restarts.
 - If you previously relied on ignored non-Meet Chrome URLs (`localhost`, tailnet, or custom rules), run `./install.sh --all-sites`, reload the extension in `chrome://extensions`, and reload open tabs.
 
-## Ignored URLs (opt-in for non-Meet Chrome tabs)
+## Ignored URLs (disable specific sites or URLs)
 
-To suppress Granola when Chrome's mic is only used on `localhost` (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`, `0.0.0.0`), your tailnet (`*.ts.net`, `100.64.0.0/10`, `fd7a:115c:a1e0::/48`, and bare single-label MagicDNS hostnames like `http://mybox:3000`), or custom URLs, opt in to the `all-sites` extension mode:
+Click the **Granola Auto-start** icon in Chrome's toolbar to disable the current site or URL, add custom patterns, or re-enable previously disabled URLs. Rules added in the extension sync directly with `~/.config/granola-autostart/ignored-urls`.
+
+In default `meet-only` mode, disabling a non-Meet site from the popup prompts Chrome for permission on just that site so its mic usage is suppressed without enabling blanket access. To also suppress built-in `localhost` (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`, `0.0.0.0`), tailnet (`*.ts.net`, `100.64.0.0/10`, `fd7a:115c:a1e0::/48`, and bare single-label MagicDNS hostnames like `http://mybox:3000`), or IP CIDR ranges automatically across all sites, opt in to `all-sites` mode:
 
 ```bash
 ./install.sh --all-sites
@@ -44,10 +46,11 @@ Then reload the extension in `chrome://extensions` and reload open browser tabs.
 
 Your mode is saved in `~/.config/granola-autostart/extension-mode`, and `extension/manifest.json` is generated on build, so future `git pull && ./install.sh` runs keep your choice cleanly.
 
-Add your own URLs or patterns to `~/.config/granola-autostart/ignored-urls` (one per line, `#` for comments — reloads automatically, no restart needed) or via the CLI:
+You can also edit `~/.config/granola-autostart/ignored-urls` directly (one per line, `#` for comments — reloads automatically, no restart needed) or use the CLI:
 
 ```bash
 granola-autostart --ignore chatgpt.com https://example.com/voice "*.internal.corp"
+granola-autostart --unignore chatgpt.com
 granola-autostart --list-ignored
 granola-autostart --check-url https://mybox.tail1234.ts.net/app
 ```

@@ -40,6 +40,10 @@ func selfTest() -> Never {
     check(!MeetSignal.authorized(requestHead: ok.replacingOccurrences(of: "POST", with: "GET"), token: "abc"), "GET rejected")
     check(!MeetSignal.authorized(requestHead: ok, token: ""), "empty token never authorizes")
     check(MeetSignal.authorized(requestHead: ok.replacingOccurrences(of: "/meet", with: "/chrome-mic"), token: "abc"), "/chrome-mic accepted")
+    check(MeetSignal.authorized(requestHead: "GET /ignored-urls HTTP/1.1\r\nX-Autostart-Token: abc\r\n\r\n", token: "abc"), "GET /ignored-urls accepted")
+    check(MeetSignal.authorized(requestHead: "GET /ignored-urls?url=https%3A%2F%2Fexample.com HTTP/1.1\r\nX-Autostart-Token: abc\r\n\r\n", token: "abc"), "GET /ignored-urls with query accepted")
+    check(MeetSignal.authorized(requestHead: ok.replacingOccurrences(of: "/meet", with: "/ignored-urls"), token: "abc"), "POST /ignored-urls accepted")
+    check(MeetSignal.authorized(requestHead: ok.replacingOccurrences(of: "/meet", with: "/ignored-urls/remove"), token: "abc"), "POST /ignored-urls/remove accepted")
     check(!MeetSignal.authorized(requestHead: ok.replacingOccurrences(of: "/meet", with: "/other"), token: "abc"), "unknown path rejected")
 
     // HTTP parsing for Meet & Chrome mic JSON payloads.
@@ -107,14 +111,64 @@ func selfTest() -> Never {
     check(custom.isIgnored("https://meet.google.com/test-room-123?authuser=0"), "specific Meet room ignored")
     check(!custom.isIgnored("https://meet.google.com/real-call-456"), "other Meet room allowed")
 
-    // Live file reload + addRule.
+    // Live file reload + addRule + removeRule.
     let tmpIgnore = (NSTemporaryDirectory() as NSString).appendingPathComponent("granola-autostart-selftest-\(UUID().uuidString)")
     let fileList = URLIgnoreList(filePath: tmpIgnore)
     check(!fileList.isIgnored("https://claude.ai/chat"), "file list before add: allowed")
     check((try? URLIgnoreList.addRule("claude.ai", to: tmpIgnore)) == true, "addRule adds new entry")
+    check((try? URLIgnoreList.addRule("chatgpt.com", to: tmpIgnore)) == true, "addRule adds second entry")
     check(fileList.isIgnored("https://claude.ai/chat"), "file list reloads immediately after write")
+    check(fileList.matchingDetail(for: "https://claude.ai/chat") == URLIgnoreList.Match(rule: "claude.ai", builtIn: false), "matchingDetail identifies custom rule")
+    check(fileList.matchingDetail(for: "http://localhost:3000/") == URLIgnoreList.Match(rule: "localhost", builtIn: true), "matchingDetail identifies built-in rule")
     check((try? URLIgnoreList.addRule("claude.ai", to: tmpIgnore)) == false, "addRule deduplicates")
+    check((try? URLIgnoreList.removeRule("claude.ai", from: tmpIgnore)) == true, "removeRule removes existing entry")
+    check((try? URLIgnoreList.removeRule("claude.ai", from: tmpIgnore)) == false, "removeRule returns false when absent")
+    check(!fileList.isIgnored("https://claude.ai/chat"), "file list reloads immediately after remove")
+    check(fileList.isIgnored("https://chatgpt.com/"), "removeRule preserves other entries")
+    let remainingFile = (try? String(contentsOfFile: tmpIgnore, encoding: .utf8)) ?? ""
+    check(remainingFile.contains("# URLs where granola-autostart"), "removeRule preserves comments")
     try? FileManager.default.removeItem(atPath: tmpIgnore)
+
+    // HTTP API routing for /ignored-urls (used by the Chrome extension popup).
+    let apiList = URLIgnoreList(customRules: [])
+    let authHeaders = ["x-autostart-token": "secret"]
+    let unauthResp = MeetSignal.route(
+        MeetSignal.HTTPRequest(method: "GET", path: "/ignored-urls", headers: [:], body: Data()),
+        token: "secret", ignoreList: apiList, extensionMode: .meetOnly, onLog: { _ in }
+    )
+    check(unauthResp.status == "403 Forbidden", "unauthenticated /ignored-urls rejected")
+
+    let addResp = MeetSignal.route(
+        MeetSignal.HTTPRequest(method: "POST", path: "/ignored-urls?url=https%3A%2F%2Fchatgpt.com%2Fc%2F1", headers: authHeaders, body: Data(#"{"rule":"chatgpt.com"}"#.utf8)),
+        token: "secret", ignoreList: apiList, extensionMode: .meetOnly, onLog: { _ in }
+    )
+    check(addResp.status == "200 OK", "POST /ignored-urls succeeds")
+    check((addResp.jsonBody?["added"] as? Bool) == true, "POST /ignored-urls reports added=true")
+    check((addResp.jsonBody?["rules"] as? [String]) == ["chatgpt.com"], "POST /ignored-urls returns updated rules")
+    let addMatch = addResp.jsonBody?["match"] as? [String: Any]
+    check((addMatch?["ignored"] as? Bool) == true && (addMatch?["rule"] as? String) == "chatgpt.com" && (addMatch?["builtIn"] as? Bool) == false, "POST /ignored-urls returns match detail")
+
+    let badAddResp = MeetSignal.route(
+        MeetSignal.HTTPRequest(method: "POST", path: "/ignored-urls", headers: authHeaders, body: Data(#"{"rule":"   "}"#.utf8)),
+        token: "secret", ignoreList: apiList, extensionMode: .meetOnly, onLog: { _ in }
+    )
+    check(badAddResp.status == "400 Bad Request", "POST /ignored-urls rejects blank rule")
+
+    let getLocalResp = MeetSignal.route(
+        MeetSignal.HTTPRequest(method: "GET", path: "/ignored-urls?url=http%3A%2F%2Flocalhost%3A3000%2F", headers: authHeaders, body: Data()),
+        token: "secret", ignoreList: apiList, extensionMode: .allSites, onLog: { _ in }
+    )
+    let localMatch = getLocalResp.jsonBody?["match"] as? [String: Any]
+    check(getLocalResp.status == "200 OK" && (localMatch?["ignored"] as? Bool) == true && (localMatch?["builtIn"] as? Bool) == true, "GET /ignored-urls identifies built-in match")
+
+    let removeResp = MeetSignal.route(
+        MeetSignal.HTTPRequest(method: "POST", path: "/ignored-urls/remove?url=https%3A%2F%2Fchatgpt.com%2Fc%2F1", headers: authHeaders, body: Data(#"{"rule":"chatgpt.com"}"#.utf8)),
+        token: "secret", ignoreList: apiList, extensionMode: .meetOnly, onLog: { _ in }
+    )
+    let removeMatch = removeResp.jsonBody?["match"] as? [String: Any]
+    check(removeResp.status == "200 OK" && (removeResp.jsonBody?["removed"] as? Bool) == true, "POST /ignored-urls/remove succeeds")
+    check((removeResp.jsonBody?["rules"] as? [String]) == [], "POST /ignored-urls/remove clears rule")
+    check((removeMatch?["ignored"] as? Bool) == false, "POST /ignored-urls/remove updates match status")
 
     // Chrome mic tracker & MicSignal Chrome suppression.
     var cm = ChromeMicTracker(staleTimeout: 25, stopGracePeriod: 5)

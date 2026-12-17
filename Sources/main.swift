@@ -68,6 +68,25 @@ if let idx = args.firstIndex(of: "--ignore") {
     exit(0)
 }
 
+if let idx = args.firstIndex(of: "--unignore") {
+    let entries = Array(args[(idx + 1)...]).filter { !$0.hasPrefix("--") }
+    guard !entries.isEmpty else {
+        fputs("usage: granola-autostart --unignore <url-or-pattern> [...]\n", stderr)
+        exit(2)
+    }
+    for entry in entries {
+        do {
+            let removed = try URLIgnoreList.removeRule(entry)
+            print(removed ? "removed: \(entry)" : "not ignored: \(entry)")
+        } catch {
+            fputs("error: \(error.localizedDescription)\n", stderr)
+            exit(1)
+        }
+    }
+    print("file: \(URLIgnoreList.defaultPath)")
+    exit(0)
+}
+
 if args.contains("--list-ignored") {
     let list = URLIgnoreList()
     let mode = currentExtensionMode()
